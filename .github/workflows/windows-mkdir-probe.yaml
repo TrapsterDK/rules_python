@@ -8,6 +8,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-11-arm]
+        path: [default, no-mkdir-exe]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -18,6 +19,11 @@ jobs:
           path: rules_python
       - name: Which mkdir
         run: |
+          if ('${{ matrix.path }}' -eq 'no-mkdir-exe') {
+            $keep = ($env:PATH -split ';') | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'mkdir.exe')) }
+            "PATH=$($keep -join ';')" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+            $env:PATH = $keep -join ';'
+          }
           Get-Command mkdir -All | Format-Table -AutoSize | Out-String -Width 200
           where.exe mkdir; "where exit: $LASTEXITCODE"
           $env:PATH -split ';'
