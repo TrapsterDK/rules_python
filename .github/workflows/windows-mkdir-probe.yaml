@@ -1,0 +1,63 @@
+name: windows-mkdir-probe
+on:
+  push:
+    branches: [test/windows-mkdir-probe]
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rules_python
+      - name: Which mkdir
+        run: |
+          Get-Command mkdir -All | Format-Table -AutoSize | Out-String -Width 200
+          where.exe mkdir; "where exit: $LASTEXITCODE"
+          $env:PATH -split ';'
+      - name: Consumer fetch
+        env:
+          RULES_PYTHON_REPO_DEBUG: "1"
+          RULES_PYTHON_REPO_DEBUG_VERBOSITY: "INFO"
+        run: |
+          New-Item -ItemType Directory consumer | Out-Null
+          Set-Location consumer
+          "9.1.1" | Set-Content .bazelversion
+          @'
+          bazel_dep(name = "rules_python")
+          local_path_override(module_name = "rules_python", path = "../rules_python")
+          python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+          python.toolchain(python_version = "3.12", is_default = True)
+          '@ | Set-Content MODULE.bazel
+          @'
+          load("@rules_python//python:py_binary.bzl", "py_binary")
+          py_binary(name = "hello", srcs = ["hello.py"])
+          '@ | Set-Content BUILD.bazel
+          'import json, sys; print("ok", sys.version)' | Set-Content hello.py
+          bazel run //:hello 2>&1 | Select-String -Pattern 'pycache|mkdir|ok |ERROR|WARNING' | Out-String -Width 300
+          "bazel exit: $LASTEXITCODE"
+          $ob = (bazel info output_base).Trim()
+          "output_base: $ob"
+          $root = Join-Path $env:LOCALAPPDATA 'rules_python_pycache'
+          "pycache root exists: $(Test-Path $root)"
+          if (Test-Path $root) {
+            "pycache dirs: $((Get-ChildItem -Recurse -Directory $root | Measure-Object).Count)"
+            Get-ChildItem -Recurse -Directory $root | Select-Object -First 5 | ForEach-Object FullName
+          }
+          $runtime = Get-ChildItem -Directory (Join-Path $ob 'external') | Where-Object Name -like '*python_3_12_*windows*' | Select-Object -First 1
+          "runtime repo: $($runtime.FullName)"
+          if ($runtime) {
+            $pc = Get-ChildItem -Recurse -Force -Directory -Filter __pycache__ $runtime.FullName | Select-Object -First 3
+            foreach ($d in $pc) { "$($d.FullName) attrs=$($d.Attributes) target=$($d.Target)" }
+          }
+          "dirs named -p:"
+          foreach ($base in @($ob, (Get-Location).Path, $env:LOCALAPPDATA, $env:USERPROFILE)) {
+            Get-ChildItem -Recurse -Force -Directory -Filter '-p' $base -ErrorAction SilentlyContinue | ForEach-Object FullName
+          }
+          "done"
