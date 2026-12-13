@@ -26,7 +26,8 @@ jobs:
           }
           Get-Command mkdir -All | Format-Table -AutoSize | Out-String -Width 200
           where.exe mkdir; "where exit: $LASTEXITCODE"
-          $env:PATH -split ';'
+          $env:PATH -split ';' | Out-Null
+          exit 0
       - name: Consumer fetch
         env:
           RULES_PYTHON_REPO_DEBUG: "1"
